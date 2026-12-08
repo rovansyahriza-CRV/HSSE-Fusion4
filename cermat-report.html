@@ -66,12 +66,18 @@
 
   <div class="card">
     <h2 style="margin-bottom:4px;">Identifikasi Pelapor</h2>
-    <p style="margin-bottom:10px;">Scan QR badge atau wajah kamu -- nama Pelapor diambil otomatis dari data karyawan (bukan diketik manual, biar laporan CERMAT terverifikasi identitasnya).</p>
+    <p style="margin-bottom:10px;">Scan QR badge, wajah, atau masukkan PIN Digital Badge kamu -- nama Pelapor diambil otomatis dari data karyawan (bukan diketik manual, biar laporan CERMAT terverifikasi identitasnya).</p>
 
     <div class="id-gate-buttons" id="idGateButtons">
       <button type="button" id="btnIdScanQr">🪪 Scan QR Code</button>
       <button type="button" id="btnIdScanFaceStart">🙂 Scan Wajah</button>
+      <button type="button" id="btnIdUsePin">🔢 Input PIN</button>
     </div>
+    <form class="id-pin-form" id="idPinForm" onsubmit="return false;">
+      <input type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" id="idPinInput" placeholder="PIN Digital Badge (6 angka)">
+      <button type="button" class="btn-block btn-primary" id="btnIdPinSubmit">Verifikasi PIN</button>
+      <button type="button" class="id-pin-cancel" id="btnIdPinCancel">Batal</button>
+    </form>
     <button type="button" id="btnIdEksternal" class="eks-link" onclick="startEksternal()">🧑‍💼 Saya bukan karyawan BIMA (tamu / subkon / vendor)</button>
 
     <div id="eksForm" style="display:none;">
@@ -363,6 +369,81 @@
   document.getElementById('btnIdScanQr').onclick = startIdQr;
   document.getElementById('btnIdScanFaceStart').onclick = startIdFace;
   btnIdScanFace.onclick = doIdFaceScan;
+
+  // -------------------------------------------------------------------------------------
+  // INPUT PIN -- PIN yang sama dengan pembuka Digital Badge Fusion4 SmartGate. PIN dicek di
+  // SERVER Fusion4 lewat RPC cermat_pin_login (lihat sql/for-FUSION4_cermat_pin_login.sql):
+  // browser cuma kirim PIN, server balikin nama + QrCodeId. PIN gak pernah dibandingkan di
+  // browser, dan salah 5x per perangkat dikunci 15 menit.
+  // -------------------------------------------------------------------------------------
+  const idPinForm = document.getElementById('idPinForm');
+  const idPinInput = document.getElementById('idPinInput');
+  const btnIdPinSubmit = document.getElementById('btnIdPinSubmit');
+
+  function getPinDeviceId() {
+    const KEY = 'hsse_cermat_device_id';
+    let id = null;
+    try { id = localStorage.getItem(KEY); } catch (e) {}
+    if (!id) {
+      id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+        : 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2);
+      try { localStorage.setItem(KEY, id); } catch (e) {}
+    }
+    return id;
+  }
+
+  function hidePinForm() {
+    idPinForm.style.display = 'none';
+    idPinInput.value = '';
+  }
+
+  document.getElementById('btnIdUsePin').onclick = () => {
+    stopIdCamera();
+    setIdStatus('', null);
+    idGateButtons.style.display = 'none';
+    document.getElementById('btnIdEksternal').style.display = 'none';
+    idPinForm.style.display = 'block';
+    idPinInput.value = '';
+    idPinInput.focus();
+  };
+
+  document.getElementById('btnIdPinCancel').onclick = () => {
+    hidePinForm();
+    resetIdentification();
+  };
+
+  idPinInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); btnIdPinSubmit.click(); }
+  });
+
+  btnIdPinSubmit.onclick = async () => {
+    const pin = idPinInput.value.replace(/\D/g, '');
+    if (!pin) return setIdStatus('❌ Isi PIN dulu.', 'error');
+    if (pin.length < 4) return setIdStatus('❌ PIN kurang lengkap.', 'error');
+    btnIdPinSubmit.disabled = true;
+    setIdStatus('Mengecek PIN...', 'info');
+    try {
+      const { data, error } = await fusion4Client.rpc('cermat_pin_login', { p_pin: pin, p_device: getPinDeviceId() });
+      if (error) throw error;
+      if (!data || data.status !== 'OK') {
+        idPinInput.value = '';
+        let msg = (data && data.message) ? data.message : 'PIN tidak dikenali.';
+        if (data && data.status === 'INVALID' && data.sisa !== undefined) msg += ' Sisa percobaan: ' + data.sisa + '.';
+        return setIdStatus('❌ ' + msg, 'error');
+      }
+      hidePinForm();
+      confirmIdentity(data.nama, data.qrCodeId);
+    } catch (e) {
+      const m = String((e && e.message) || e);
+      if (/cermat_pin_login|function|schema cache/i.test(m)) {
+        setIdStatus('❌ Fitur PIN belum aktif di server (RPC cermat_pin_login belum dipasang). Pakai Scan QR Code / Scan Wajah dulu.', 'error');
+      } else {
+        setIdStatus('❌ Gagal cek PIN: ' + m, 'error');
+      }
+    } finally {
+      btnIdPinSubmit.disabled = false;
+    }
+  };
   btnIdSwitchCam.onclick = async () => {
     idFacingMode = idFacingMode === 'user' ? 'environment' : 'user';
     try {
@@ -461,7 +542,7 @@
       return;
     }
     if (allFaceDataCache.length === 0) {
-      setIdStatus('❌ Belum ada data wajah terdaftar. Pakai Scan QR Code saja.', 'error');
+      setIdStatus('❌ Belum ada data wajah terdaftar. Pakai Scan QR Code atau Input PIN.', 'error');
       idGateButtons.style.display = 'flex';
       return;
     }
@@ -509,7 +590,7 @@
     const isAmbiguous = faceMatch.isAmbiguous;
 
     if (!withinThreshold) {
-      setIdStatus(`❌ Wajah tidak dikenali (jarak terdekat: ${best.distance.toFixed(3)}). Coba lagi, atau pakai QR Code.`, 'error');
+      setIdStatus(`❌ Wajah tidak dikenali (jarak terdekat: ${best.distance.toFixed(3)}). Coba lagi, atau pakai QR Code / PIN.`, 'error');
       btnIdScanFace.disabled = false;
       return;
     }
@@ -540,6 +621,8 @@
     eksternalMode = false;
     eksData = null;
     document.getElementById('eksForm').style.display = 'none';
+    idPinForm.style.display = 'none';
+    idPinInput.value = '';
     document.getElementById('btnIdEksternal').style.display = 'block';
     idResultBanner.style.display = 'none';
     formBody.style.display = 'none';
@@ -559,6 +642,7 @@
 
   function startEksternal() {
     stopIdCamera();
+    hidePinForm();
     setIdStatus('', null);
     idGateButtons.style.display = 'none';
     document.getElementById('btnIdEksternal').style.display = 'none';
@@ -686,7 +770,7 @@
     if (eksternalMode) return submitCermatEksternal();
     if (!identifiedQrCodeId) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
-      return setStatus('❌ Identifikasi Pelapor dulu (Scan QR Code / Scan Wajah) di bagian atas.', 'error');
+      return setStatus('❌ Identifikasi Pelapor dulu (Scan QR Code / Scan Wajah / Input PIN) di bagian atas.', 'error');
     }
 
     const projectId = selectProject.value;
