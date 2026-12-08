@@ -125,6 +125,7 @@
     <div id="idCamStatus" class="status-msg"></div>
     <button type="button" id="btnIdScanFace" class="btn-block btn-primary" style="display:none; margin-bottom:8px;">📸 Scan Wajah</button>
     <button type="button" id="btnIdSwitchCam" class="btn-block" style="display:none; background:var(--bg); color:var(--text); margin-bottom:8px;">🔄 Ganti Kamera</button>
+    <button type="button" id="btnIdCamToPin" class="btn-block" style="display:none; background:var(--bg); color:var(--text); margin-bottom:8px;">🔢 Pakai PIN saja</button>
 
     <div class="id-result-banner" id="idResultBanner">
       <span class="id-name">✅ <span id="idName"></span></span>
@@ -351,6 +352,7 @@
     idCanvas.width = idVideo.videoWidth;
     idCanvas.height = idVideo.videoHeight;
     idCamWrap.style.display = 'block';
+    document.getElementById('btnIdCamToPin').style.display = 'block';
   }
 
   function stopIdCamera() {
@@ -364,6 +366,7 @@
     idQrBox.style.display = 'none';
     btnIdScanFace.style.display = 'none';
     btnIdSwitchCam.style.display = 'none';
+    document.getElementById('btnIdCamToPin').style.display = 'none';
   }
 
   document.getElementById('btnIdScanQr').onclick = startIdQr;
@@ -397,7 +400,11 @@
     idPinInput.value = '';
   }
 
-  document.getElementById('btnIdUsePin').onclick = () => {
+  function openPinForm(evt) {
+    // Ingat pilihan PIN (key yang sama dengan faceScan.js), biar kamera wajah gak
+    // otomatis nyala lagi waktu halaman dibuka berikutnya.
+    if (!evt || evt.isTrusted) { try { localStorage.setItem('hsseIdMethod', 'pin'); } catch (e) {} }
+    if (window.HsseFace && HsseFace.stopAuto) HsseFace.stopAuto(idVideo);
     stopIdCamera();
     setIdStatus('', null);
     idGateButtons.style.display = 'none';
@@ -405,7 +412,9 @@
     idPinForm.style.display = 'block';
     idPinInput.value = '';
     idPinInput.focus();
-  };
+  }
+  document.getElementById('btnIdUsePin').onclick = openPinForm;
+  document.getElementById('btnIdCamToPin').onclick = openPinForm;
 
   document.getElementById('btnIdPinCancel').onclick = () => {
     hidePinForm();
@@ -524,12 +533,14 @@
 
   async function startIdFace() {
     idGateButtons.style.display = 'none';
+    document.getElementById('btnIdCamToPin').style.display = 'block';
     setIdStatus('Memuat model wajah...', 'info');
     try {
       await loadFaceModelsOnce();
     } catch (e) {
       setIdStatus('❌ Gagal memuat model wajah: ' + e.message, 'error');
       idGateButtons.style.display = 'flex';
+      document.getElementById('btnIdCamToPin').style.display = 'none';
       return;
     }
 
@@ -539,11 +550,13 @@
     } catch (e) {
       setIdStatus('❌ Gagal ambil data wajah: ' + e.message, 'error');
       idGateButtons.style.display = 'flex';
+      document.getElementById('btnIdCamToPin').style.display = 'none';
       return;
     }
     if (allFaceDataCache.length === 0) {
       setIdStatus('❌ Belum ada data wajah terdaftar. Pakai Scan QR Code atau Input PIN.', 'error');
       idGateButtons.style.display = 'flex';
+      document.getElementById('btnIdCamToPin').style.display = 'none';
       return;
     }
 
@@ -553,6 +566,7 @@
     } catch (e) {
       setIdStatus('❌ Gagal akses kamera: ' + e.message, 'error');
       idGateButtons.style.display = 'flex';
+      document.getElementById('btnIdCamToPin').style.display = 'none';
       return;
     }
 
