@@ -370,7 +370,13 @@
   }
 
   document.getElementById('btnIdScanQr').onclick = startIdQr;
-  document.getElementById('btnIdScanFaceStart').onclick = startIdFace;
+  // Kamera wajah HANYA nyala kalau orangnya sendiri klik "Scan Wajah". Klik otomatis dari
+  // fitur "kamera langsung nyala" di faceScan.js (bukan klik asli / isTrusted=false)
+  // sengaja diabaikan di halaman ini, biar saat dibuka selalu tampil pilihan dulu.
+  document.getElementById('btnIdScanFaceStart').onclick = (e) => {
+    if (e && e.isTrusted === false) return;
+    startIdFace();
+  };
   btnIdScanFace.onclick = doIdFaceScan;
 
   // -------------------------------------------------------------------------------------
@@ -401,9 +407,6 @@
   }
 
   function openPinForm(evt) {
-    // Ingat pilihan PIN (key yang sama dengan faceScan.js), biar kamera wajah gak
-    // otomatis nyala lagi waktu halaman dibuka berikutnya.
-    if (!evt || evt.isTrusted) { try { localStorage.setItem('hsseIdMethod', 'pin'); } catch (e) {} }
     if (window.HsseFace && HsseFace.stopAuto) HsseFace.stopAuto(idVideo);
     stopIdCamera();
     setIdStatus('', null);
